@@ -26,19 +26,19 @@ Prometheus:
 Sandbox:
   PoolSize: 4
   MaxConcurrent: 8
-  WorkDir: /var/tmp/light-sandbox
+  WorkDir: /var/tmp/light-sandbox   # 本地磁盘：job-* 临时目录 + .ws 挂载点，保持本地
   Seccomp: true
   NetworkDefault: false
   RequireCgroup: true
-  TaskTTLSeconds: 604800   # 7 天；终态后仍可按 task_id 查询，到期再 GC
   MaxTestCases: 2048
-  TestCaseRoot: ""           # 空则 WorkDir/cases；运维 rsync/NFS 同步测点
-  OutputRoot: ""             # 空则 WorkDir/outputs；多测结果落盘
+  # 以下三个目录在云原生部署时指向 NFS 挂载点，实现跨节点共享
+  TestCaseRoot: ""           # 空则 WorkDir/cases；共享部署指向 NFS（如 /mnt/sandbox-nfs/cases）
+  OutputRoot: ""             # 空则 WorkDir/outputs；多测结果落盘，共享部署指向 NFS
   CompileCache:
     Enabled: true
     TTLSeconds: 604800   # 7 天
     MaxEntries: 1024
-    Dir: ""              # 空则使用 WorkDir/compile-cache
+    Dir: ""              # 空则使用 WorkDir/compile-cache；共享部署指向 NFS
   DefaultLimits:
     CpuMs: 1000
     ClockMs: 3000
@@ -57,31 +57,32 @@ Sandbox:
     Proc: 256
     FileSizeKb: 524288
 
-# 入站：业务 → 沙箱（默认开启；生产必须配 AccessKeys）
-Auth:
-  Enabled: true
-  SkewSeconds: 300
-  AccessKeys:
-    - Id: demo
-      Secret: "change-me"
+# 服务发现：节点通过 etcd lease 自注册（地址/能力/负载/健康），供业务平台发现
+EtcdRegistry:
+  Endpoints: ["127.0.0.1:2379"]
+  DialTimeoutMs: 5000
+  Prefix: /light-sandbox/nodes
+  NodeID: ""                # 空则 hostname+随机后缀
+  AdvertiseHTTP: ""         # 空则 Host:Port；Host 为 0.0.0.0 时自动探测本机出口 IP
+  AdvertiseGRPC: ""         # 空则 ListenOn；通配地址自动探测本机出口 IP
+  LeaseTTLSeconds: 15
+  Username: root            # 可选；etcd 开启鉴权时配置
+  Password: "infra123!"
 
-# 出站：沙箱 → 业务（可配多个；终态并行扇出，各自独立重试/密钥）
-# 空列表或不配 = 不回调；每项 URL 非空时必须配 SignSecret
-Callbacks: []
-# 示例：
-# Callbacks:
-#   - Name: primary
-#     URL: "https://biz.example/sandbox/hook"
-#     AccessKeyId: sandbox-out
-#     SignSecret: "outbound-secret"
-#     TimeoutMs: 3000
-#     MaxRetries: 3
-#     RetryBackoffMs: 500
-#     AllowPrivateIP: false
-#   - Name: audit
-#     URL: "https://audit.example/hook"
-#     AccessKeyId: sandbox-audit
-#     SignSecret: "audit-secret"
+# 任务队列：节点作为 JetStream durable 消费者消费 TaskSubmit 并回传 TaskResult
+Nats:
+  Url: nats://127.0.0.1:4222
+  SubmitStream: SANDBOX_TASKS_SUBMIT
+  ResultStream: SANDBOX_TASKS_RESULT
+  SubmitSubject: sandbox.tasks.submit
+  ResultSubject: sandbox.tasks.result
+  Durable: light-sandbox-workers   # 同名 durable + 队列组实现多节点共享消费
+  Concurrency: 0            # 0 => Sandbox.MaxConcurrent
+  AckWaitSeconds: 30
+  MaxDeliver: 5
+  CredentialsFile: ""       # NATS 侧 nkey/creds（与 Username/Password 二选一）
+  Username: admin           # 可选；NATS 开启鉴权时配置
+  Password: "infra123!"
 
 Log:
   ServiceName: light-sandbox

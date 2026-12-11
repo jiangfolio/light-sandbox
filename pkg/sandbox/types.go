@@ -1,7 +1,5 @@
 package sandbox
 
-import "time"
-
 // Status 表示单次执行的结算状态。
 type Status string
 
@@ -47,8 +45,8 @@ type RunRequest struct {
 	Language    string        `json:"language,omitempty"` // 仅作编译缓存命名空间，不解析工具链
 	Files       []FileContent `json:"files,omitempty"`
 	Steps       []Step        `json:"steps"`
-	Artifacts   []string      `json:"artifacts,omitempty"` // 编译成功后写入缓存的相对路径
-	Stdin       string        `json:"stdin,omitempty"`    // 无 test_case_dir 时作为唯一测点输入
+	Artifacts   []string      `json:"artifacts,omitempty"`     // 编译成功后写入缓存的相对路径
+	Stdin       string        `json:"stdin,omitempty"`         // 无 test_case_dir 时作为唯一测点输入
 	TestCaseDir string        `json:"test_case_dir,omitempty"` // 相对 TestCaseRoot；多测唯一入口
 	StopOnFail  bool          `json:"stop_on_fail,omitempty"`
 	Env         []string      `json:"env,omitempty"`
@@ -121,23 +119,22 @@ const DefaultMaxTestCases = 2048
 
 // EngineConfig 执行引擎配置。
 type EngineConfig struct {
-	PoolSize        int
-	MaxConcurrent   int
-	WorkDir         string
-	CgroupRoot      string
-	Seccomp         bool
-	NetworkDefault  bool
-	RequireCgroup   bool
-	TaskTTL         time.Duration
-	DefaultLimits   Limits // 运行步默认限额；请求 limits 覆盖
-	CompileLimits   Limits // 编译步限额（与运行分离，避免过紧题限卡死编译）
-	RunAsUID        int
-	RunAsGID        int
-	SelfPath        string // 可选：沙箱引导可执行文件，默认 os.Executable
-	CompileCache    CompileCacheConfig
-	TestCaseRoot    string // 运维同步的测点根目录
-	OutputRoot      string // 多测结果落盘根目录
-	MaxTestCases    int    // 单次多测上限；<=0 用 DefaultMaxTestCases
+	PoolSize       int
+	MaxConcurrent  int
+	WorkDir        string
+	CgroupRoot     string
+	Seccomp        bool
+	NetworkDefault bool
+	RequireCgroup  bool
+	DefaultLimits  Limits // 运行步默认限额；请求 limits 覆盖
+	CompileLimits  Limits // 编译步限额（与运行分离，避免过紧题限卡死编译）
+	RunAsUID       int
+	RunAsGID       int
+	SelfPath       string // 可选：沙箱引导可执行文件，默认 os.Executable
+	CompileCache   CompileCacheConfig
+	TestCaseRoot   string // 运维同步的测点根目录
+	OutputRoot     string // 多测结果落盘根目录
+	MaxTestCases   int    // 单次多测上限；<=0 用 DefaultMaxTestCases
 }
 
 // DefaultLimits 返回运行步安全默认限额。

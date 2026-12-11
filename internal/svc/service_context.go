@@ -1,22 +1,23 @@
 package svc
 
 import (
+	"fmt"
+	"net"
 	"time"
 
 	"github.com/jiangbyte/light-sandbox/internal/config"
-	"github.com/jiangbyte/light-sandbox/internal/middleware"
-	"github.com/jiangbyte/light-sandbox/pkg/auth"
+	"github.com/jiangbyte/light-sandbox/internal/netutil"
+	"github.com/jiangbyte/light-sandbox/internal/queue"
+	"github.com/jiangbyte/light-sandbox/internal/registry"
 	"github.com/jiangbyte/light-sandbox/pkg/sandbox"
-	"github.com/zeromicro/go-zero/rest"
 )
 
-// ServiceContext 共享依赖：引擎、任务存储、鉴权、回调。
+// ServiceContext 共享依赖：执行引擎、etcd 注册、NATS 队列。
 type ServiceContext struct {
-	Config    config.Config
-	Auth      rest.Middleware
-	Verifier  *auth.Verifier
-	Executor  sandbox.Executor
-	TaskStore *sandbox.TaskStore
+	Config   config.Config
+	Executor sandbox.Executor
+	Registry *registry.Registry
+	Queue    *queue.Worker
 }
 
 // applyLimitsConf 用 yaml 正数字段覆盖 base（0 表示沿用 base）。
@@ -46,7 +47,7 @@ func applyLimitsConf(base sandbox.Limits, conf config.LimitsConf) sandbox.Limits
 	return out
 }
 
-// NewServiceContext 初始化沙箱引擎、签名验签器与任务存储。
+// NewServiceContext 初始化沙箱引擎、etcd 注册器与 NATS 队列 worker。
 func NewServiceContext(c config.Config) *ServiceContext {
 	lim := applyLimitsConf(sandbox.DefaultLimits(), c.Sandbox.DefaultLimits)
 	compileLim := applyLimitsConf(sandbox.DefaultCompileLimits(), c.Sandbox.CompileLimits)
@@ -87,41 +88,73 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		panic(err)
 	}
 
-	keys := &auth.AtomicKeys{}
-	keys.Store(auth.NewKeyTable(c.ResolveAccessKeys()))
-	skew := time.Duration(c.Auth.SkewSeconds) * time.Second
-	if skew <= 0 {
-		skew = 5 * time.Minute
-	}
-	verifier := &auth.Verifier{
-		Keys:   keys,
-		Nonces: auth.NewNonceStore(skew, c.Auth.NonceMax),
-		Skew:   skew,
+	svcCtx := &ServiceContext{
+		Config:   c,
+		Executor: eng,
 	}
 
-	// 多出站目标：各目标独立密钥，不回落入站 AccessKeys；终态并行扇出
-	cbCfgs := make([]sandbox.CallbackConfig, 0, len(c.Callbacks))
-	for _, cb := range c.Callbacks {
-		cbCfgs = append(cbCfgs, sandbox.CallbackConfig{
-			Name:           cb.Name,
-			URL:            cb.URL,
-			Timeout:        time.Duration(cb.TimeoutMs) * time.Millisecond,
-			MaxRetries:     cb.MaxRetries,
-			RetryBackoff:   time.Duration(cb.RetryBackoffMs) * time.Millisecond,
-			AllowPrivateIP: cb.AllowPrivateIP,
-			AccessKeyID:    cb.AccessKeyId,
-			SignSecret:     cb.SignSecret,
-		})
+	// 注册地址：显式配置优先；通配 Host（0.0.0.0/::）自动替换为本机出口 IP。
+	// 仅在需要推导时才探测，避免无谓依赖网络。
+	detectedIP := ""
+	if needDetectIP(c) {
+		detectedIP = netutil.DetectIP()
 	}
-	hooks := sandbox.NewCallbackDispatcher(cbCfgs, 0)
+	svcCtx.Registry = registry.New(c.EtcdRegistry, registry.NodeInfo{
+		NodeID:   c.EtcdRegistry.NodeID,
+		HTTPAddr: netutil.AdvertiseAddr(advertiseHTTP(c), detectedIP),
+		GRPCAddr: netutil.AdvertiseAddr(advertiseGRPC(c), detectedIP),
+	}, func() (int64, int, bool) {
+		h := eng.Health()
+		return h.InFlight, h.MaxConcurrent, h.OK
+	})
 
-	ttl := time.Duration(c.Sandbox.TaskTTLSeconds) * time.Second
-	maxBytes := c.MaxBytes
-	return &ServiceContext{
-		Config:    c,
-		Auth:      middleware.NewAuthMiddleware(c.Auth.Enabled, maxBytes, verifier).Handle,
-		Verifier:  verifier,
-		Executor:  eng,
-		TaskStore: sandbox.NewTaskStore(eng, ttl, hooks),
+	natsCfg := c.Nats
+	if natsCfg.Concurrency <= 0 {
+		natsCfg.Concurrency = c.Sandbox.MaxConcurrent
 	}
+	svcCtx.Queue = queue.New(natsCfg, eng)
+
+	return svcCtx
+}
+
+// needDetectIP 判断是否需要自动探测本机 IP（存在未显式配置的通配地址）。
+func needDetectIP(c config.Config) bool {
+	if c.Http.Enabled && c.EtcdRegistry.AdvertiseHTTP == "" && wildcardHost(fmt.Sprintf("%s:%d", c.Host, c.Port)) {
+		return true
+	}
+	if c.Grpc.Enabled && c.EtcdRegistry.AdvertiseGRPC == "" && wildcardHost(c.RpcServerConf.ListenOn) {
+		return true
+	}
+	return false
+}
+
+func wildcardHost(addr string) bool {
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return host == "" || host == "0.0.0.0" || host == "::"
+}
+
+func advertiseHTTP(c config.Config) string {
+	if c.EtcdRegistry.AdvertiseHTTP != "" {
+		return c.EtcdRegistry.AdvertiseHTTP
+	}
+	if !c.Http.Enabled {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+}
+
+func advertiseGRPC(c config.Config) string {
+	if c.EtcdRegistry.AdvertiseGRPC != "" {
+		return c.EtcdRegistry.AdvertiseGRPC
+	}
+	if !c.Grpc.Enabled {
+		return ""
+	}
+	return c.RpcServerConf.ListenOn
 }

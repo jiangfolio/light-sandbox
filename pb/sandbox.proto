@@ -78,34 +78,18 @@ message RunResponse {
   string output_dir = 7;
 }
 
-message SubmitRequest {
-  string language = 1;
-  repeated FileContent files = 2;
-  repeated Step steps = 3;
-  repeated string artifacts = 4;
-  string stdin = 5;
-  repeated string env = 6;
-  Limits limits = 7;
-  string test_case_dir = 8;
-  bool stop_on_fail = 9;
+// NATS JetStream 传输包络：任务提交（执行契约复用 RunRequest）。
+message TaskSubmit {
+  string task_id = 1; // 可空；空则由节点生成并在结果回传
+  RunRequest request = 2;
 }
 
-message SubmitResponse {
+// NATS JetStream 传输包络：任务结果（执行契约复用 RunResponse）。
+message TaskResult {
   string task_id = 1;
-  string state = 2;
-}
-
-message GetTaskRequest {
-  string id = 1;
-}
-
-message GetTaskResponse {
-  string task_id = 1;
-  string state = 2;
-  string error = 3;
-  RunResponse result = 4;
-  int64 created_at = 5;
-  int64 updated_at = 6;
+  string state = 2;   // "done" | "failed"
+  string error = 3;   // state=failed 时的错误文本
+  RunResponse result = 4; // state=done 时的结果
 }
 
 message HealthRequest {}
@@ -122,8 +106,5 @@ message HealthResponse {
 }
 
 service Sandbox {
-  rpc Run(RunRequest) returns (RunResponse);
-  rpc Submit(SubmitRequest) returns (SubmitResponse);
-  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
   rpc Health(HealthRequest) returns (HealthResponse);
 }

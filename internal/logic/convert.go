@@ -1,122 +1,93 @@
 package logic
 
 import (
-	"errors"
-
-	"github.com/jiangbyte/light-sandbox/common/errorx"
-	"github.com/jiangbyte/light-sandbox/internal/types"
+	"github.com/jiangbyte/light-sandbox/pb"
 	"github.com/jiangbyte/light-sandbox/pkg/sandbox"
 )
 
-// ToRunRequest 将 HTTP/DTO 转为引擎请求。
-func ToRunRequest(req *types.RunReq) *sandbox.RunRequest {
-	if req == nil {
+// FromPBRunRequest 将 pb.RunRequest（NATS 执行契约）转为引擎请求。
+func FromPBRunRequest(in *pb.RunRequest) *sandbox.RunRequest {
+	if in == nil {
 		return &sandbox.RunRequest{}
 	}
-	outFiles := make([]sandbox.FileContent, 0, len(req.Files))
-	for _, f := range req.Files {
-		outFiles = append(outFiles, sandbox.FileContent{Path: f.Path, Content: []byte(f.Content)})
+	files := make([]sandbox.FileContent, 0, len(in.Files))
+	for _, f := range in.Files {
+		if f == nil {
+			continue
+		}
+		files = append(files, sandbox.FileContent{Path: f.Path, Content: append([]byte{}, f.Content...)})
 	}
-	steps := make([]sandbox.Step, 0, len(req.Steps))
-	for _, s := range req.Steps {
+	steps := make([]sandbox.Step, 0, len(in.Steps))
+	for _, s := range in.Steps {
+		if s == nil {
+			continue
+		}
 		steps = append(steps, sandbox.Step{
 			Name:    s.Name,
 			Command: append([]string{}, s.Command...),
 			Env:     append([]string{}, s.Env...),
 		})
 	}
+	lim := sandbox.Limits{}
+	if in.Limits != nil {
+		lim = sandbox.Limits{
+			CPUMs:      in.Limits.CpuMs,
+			ClockMs:    in.Limits.ClockMs,
+			MemoryKb:   in.Limits.MemoryKb,
+			StackKb:    in.Limits.StackKb,
+			OutputKb:   in.Limits.OutputKb,
+			Proc:       in.Limits.Proc,
+			Network:    in.Limits.Network,
+			FileSizeKb: in.Limits.FileSizeKb,
+		}
+	}
 	return &sandbox.RunRequest{
-		Language:    req.Language,
-		Files:       outFiles,
+		Language:    in.Language,
+		Files:       files,
 		Steps:       steps,
-		Artifacts:   append([]string{}, req.Artifacts...),
-		Stdin:       req.Stdin,
-		TestCaseDir: req.TestCaseDir,
-		StopOnFail:  req.StopOnFail,
-		Env:         req.Env,
-		Limits: sandbox.Limits{
-			CPUMs:      req.Limits.CpuMs,
-			ClockMs:    req.Limits.ClockMs,
-			MemoryKb:   req.Limits.MemoryKb,
-			StackKb:    req.Limits.StackKb,
-			OutputKb:   req.Limits.OutputKb,
-			Proc:       req.Limits.Proc,
-			Network:    req.Limits.Network,
-			FileSizeKb: req.Limits.FileSizeKb,
-		},
+		Artifacts:   append([]string{}, in.Artifacts...),
+		Stdin:       in.Stdin,
+		TestCaseDir: in.TestCaseDir,
+		StopOnFail:  in.StopOnFail,
+		Env:         in.Env,
+		Limits:      lim,
 	}
 }
 
-// SubmitToRunRequest 将异步提交 DTO 转为引擎请求。
-func SubmitToRunRequest(req *types.SubmitReq) *sandbox.RunRequest {
-	if req == nil {
-		return &sandbox.RunRequest{}
-	}
-	return ToRunRequest(&types.RunReq{
-		Language:    req.Language,
-		Files:       req.Files,
-		Steps:       req.Steps,
-		Artifacts:   req.Artifacts,
-		Stdin:       req.Stdin,
-		TestCaseDir: req.TestCaseDir,
-		StopOnFail:  req.StopOnFail,
-		Env:         req.Env,
-		Limits:      req.Limits,
-	})
-}
-
-// ToRunResp 引擎结果转响应（统一 steps[]）。
-func ToRunResp(r *sandbox.RunResult) *types.RunResp {
+// ToPBRunResponse 将引擎结果转为 pb.RunResponse。
+func ToPBRunResponse(r *sandbox.RunResult) *pb.RunResponse {
 	if r == nil {
-		return &types.RunResp{
+		return &pb.RunResponse{
 			Status:  string(sandbox.StatusInternalError),
 			Message: "空结果",
-			Steps:   []types.StepResult{},
+			Steps:   []*pb.StepResult{},
 		}
 	}
-	steps := make([]types.StepResult, 0, len(r.Steps))
+	steps := make([]*pb.StepResult, 0, len(r.Steps))
 	for _, s := range r.Steps {
-		cases := s.Cases
-		if cases == nil {
-			cases = []sandbox.ExecResult{}
-		}
-		outCases := make([]types.ExecResult, 0, len(cases))
-		for _, c := range cases {
-			outCases = append(outCases, types.ExecResult{
-				Id: c.ID, Status: string(c.Status), ExitCode: c.ExitCode, Signal: c.Signal,
+		cases := make([]*pb.ExecResult, 0, len(s.Cases))
+		for _, c := range s.Cases {
+			cases = append(cases, &pb.ExecResult{
+				Id: c.ID, Status: string(c.Status), ExitCode: int32(c.ExitCode), Signal: int32(c.Signal),
 				TimeMs: c.TimeMs, WallTimeMs: c.WallTimeMs, MemoryKb: c.MemoryKb,
 				Stdout: c.Stdout, Stderr: c.Stderr, Message: c.Message, OomKilled: c.OOMKilled,
 			})
 		}
-		steps = append(steps, types.StepResult{
-			Index: s.Index, Name: s.Name, Cached: s.Cached,
-			Status: string(s.Status), ExitCode: s.ExitCode, Signal: s.Signal,
+		steps = append(steps, &pb.StepResult{
+			Index: int32(s.Index), Name: s.Name, Cached: s.Cached,
+			Status: string(s.Status), ExitCode: int32(s.ExitCode), Signal: int32(s.Signal),
 			TimeMs: s.TimeMs, WallTimeMs: s.WallTimeMs, MemoryKb: s.MemoryKb,
 			Stdout: s.Stdout, Stderr: s.Stderr, Message: s.Message, OomKilled: s.OOMKilled,
-			Cases: outCases,
+			Cases: cases,
 		})
 	}
-	if steps == nil {
-		steps = []types.StepResult{}
-	}
-	return &types.RunResp{
+	return &pb.RunResponse{
 		Status:       string(r.Status),
 		Message:      r.Message,
-		CaseCount:    r.CaseCount,
-		CaseFinished: r.CaseFinished,
+		Steps:        steps,
+		CaseCount:    int32(r.CaseCount),
+		CaseFinished: int32(r.CaseFinished),
 		CasesFile:    r.CasesFile,
 		OutputDir:    r.OutputDir,
-		Steps:        steps,
 	}
-}
-
-// MapExecErr 映射执行错误为业务错误。
-func MapExecErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, sandbox.ErrBusy) {
-		return errorx.New(429, "沙箱繁忙，请稍后重试")
-	}
-	return errorx.New(500, "执行失败")
 }

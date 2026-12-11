@@ -2,14 +2,11 @@ syntax = "v1"
 
 info (
 	title:   "light-sandbox"
-	desc:    "代码沙箱服务"
+	desc:    "代码沙箱服务（执行入口走 NATS，HTTP/gRPC 仅 health）"
 	author:  "charlie"
 	version: "1.0"
 )
 
 import (
-	"run/run.api"
-	"task/task.api"
 	"health/health.api"
 )
-

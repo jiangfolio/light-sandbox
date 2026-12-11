@@ -7,8 +7,6 @@ import (
 	"net/http"
 
 	health "github.com/jiangbyte/light-sandbox/internal/handler/health"
-	run "github.com/jiangbyte/light-sandbox/internal/handler/run"
-	task "github.com/jiangbyte/light-sandbox/internal/handler/task"
 	"github.com/jiangbyte/light-sandbox/internal/svc"
 
 	"github.com/zeromicro/go-zero/rest"
@@ -23,39 +21,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				Handler: health.HealthHandler(serverCtx),
 			},
 		},
-		rest.WithPrefix("/api/v1"),
-	)
-
-	server.AddRoutes(
-		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.Auth},
-			[]rest.Route{
-				{
-					Method:  http.MethodPost,
-					Path:    "/run",
-					Handler: run.RunHandler(serverCtx),
-				},
-			}...,
-		),
-		rest.WithPrefix("/api/v1"),
-	)
-
-	server.AddRoutes(
-		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.Auth},
-			[]rest.Route{
-				{
-					Method:  http.MethodPost,
-					Path:    "/tasks",
-					Handler: task.SubmitTaskHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/tasks/:id",
-					Handler: task.GetTaskHandler(serverCtx),
-				},
-			}...,
-		),
 		rest.WithPrefix("/api/v1"),
 	)
 }

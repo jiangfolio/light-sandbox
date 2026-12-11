@@ -2,23 +2,22 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
-	"github.com/jiangbyte/light-sandbox/pkg/auth"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
-// Config 单应用配置：HTTP + gRPC + 沙箱引擎。
+// Config 单应用配置：HTTP + gRPC（仅 health）+ 沙箱引擎 + etcd 注册 + NATS 队列。
+// etcd 与 NATS 为必须接入项；鉴权账号密码可选（不填则无鉴权直连）。
 type Config struct {
 	rest.RestConf
 	RpcServerConf zrpc.RpcServerConf `json:",optional"`
 	Http          Toggle             `json:",optional"`
 	Grpc          Toggle             `json:",optional"`
-	Sandbox   SandboxConf
-	Auth      AuthConf
-	Callbacks []CallbackConf `json:",optional"` // 多出站目标；空则不回调
+	Sandbox       SandboxConf
+	EtcdRegistry  EtcdConf // 命名避免与 RpcServerConf 内嵌的 Etcd 冲突
+	Nats          NatsConf
 }
 
 // Toggle 协议开关。
@@ -35,21 +34,20 @@ type SandboxConf struct {
 	Seccomp        bool             `json:",default=true"`
 	NetworkDefault bool             `json:",default=false"`
 	RequireCgroup  bool             `json:",default=true"`
-	TaskTTLSeconds int              `json:",default=604800"` // 默认 7 天，终态后仍可查询
 	CompileCache   CompileCacheConf `json:",optional"`
-	DefaultLimits  LimitsConf       `json:",optional"` // 运行步默认
-	CompileLimits  LimitsConf       `json:",optional"` // 编译步默认（与运行分离）
+	DefaultLimits  LimitsConf       `json:",optional"`     // 运行步默认
+	CompileLimits  LimitsConf       `json:",optional"`     // 编译步默认（与运行分离）
 	MaxTestCases   int              `json:",default=2048"` // 单次多测上限
-	TestCaseRoot   string           `json:",optional"`     // 运维同步测点根；空则 WorkDir/cases
-	OutputRoot     string           `json:",optional"`     // 多测结果落盘根；空则 WorkDir/outputs
+	TestCaseRoot   string           `json:",optional"`     // 测点根（NFS 挂载点）；空则 WorkDir/cases
+	OutputRoot     string           `json:",optional"`     // 多测结果落盘根（NFS 挂载点）；空则 WorkDir/outputs
 }
 
-// CompileCacheConf 编译产物磁盘缓存。
+// CompileCacheConf 编译产物磁盘缓存（多节点共享时指向 NFS 挂载点）。
 type CompileCacheConf struct {
 	Enabled    bool   `json:",default=true"`
 	TTLSeconds int    `json:",default=604800"` // 默认 7 天
 	MaxEntries int    `json:",default=1024"`
-	Dir        string `json:",optional"` // 空则 WorkDir/compile-cache
+	Dir        string `json:",optional"` // 空则 WorkDir/compile-cache；共享部署指向 NFS
 }
 
 // LimitsConf 默认资源限额。
@@ -63,57 +61,39 @@ type LimitsConf struct {
 	FileSizeKb int64 `json:",default=49152"`
 }
 
-// AccessKeyConf 一对公开 Id + 服务端 Secret。
-type AccessKeyConf struct {
-	Id     string `json:",optional"`
-	Secret string `json:",optional"`
+// EtcdConf 服务发现注册。
+type EtcdConf struct {
+	Endpoints       []string `json:",optional"`
+	DialTimeoutMs   int      `json:",default=5000"`
+	Prefix          string   `json:",default=/light-sandbox/nodes"`
+	NodeID          string   `json:",optional"` // 空则 hostname+随机后缀
+	AdvertiseHTTP   string   `json:",optional"` // 空则 Host:Port；通配地址自动替换为本机出口 IP
+	AdvertiseGRPC   string   `json:",optional"` // 空则 ListenOn；通配地址自动替换为本机出口 IP
+	LeaseTTLSeconds int      `json:",default=15"`
+	Username        string   `json:",optional"` // 可选；开启 etcd 鉴权时配置
+	Password        string   `json:",optional"`
 }
 
-// AuthConf 类微信签名鉴权（禁止 Bearer）；生产默认开启。
-type AuthConf struct {
-	Enabled     bool            `json:",default=true"`
-	SkewSeconds int             `json:",default=300"`
-	AccessKeys  []AccessKeyConf `json:",optional"`
-	NonceMax    int             `json:",default=100000"`
-}
-
-// CallbackConf 单个出站回调目标（URL 仅 yaml；与入站同一套 HMAC，密钥可按目标独立）。
-type CallbackConf struct {
-	Name           string `json:",optional"` // 日志名，可空
-	URL            string `json:",optional"` // 空则跳过该项
-	TimeoutMs      int    `json:",default=3000"`
-	MaxRetries     int    `json:",default=3"`
-	RetryBackoffMs int    `json:",default=500"`
-	AllowPrivateIP bool   `json:",default=false"`
-	SignSecret     string `json:",optional"` // URL 非空时必填
-	AccessKeyId    string `json:",optional"` // 出站 X-Access-Key，可空默认 sandbox
+// NatsConf NATS JetStream 任务队列。
+type NatsConf struct {
+	Url             string `json:",optional"`
+	SubmitStream    string `json:",optional"`
+	ResultStream    string `json:",optional"`
+	SubmitSubject   string `json:",optional"`
+	ResultSubject   string `json:",optional"`
+	Durable         string `json:",optional"`  // 同名 durable + 队列组实现多节点共享消费
+	Concurrency     int    `json:",default=0"` // 0 => Sandbox.MaxConcurrent
+	AckWaitSeconds  int    `json:",default=30"`
+	MaxDeliver      int    `json:",default=5"`
+	CredentialsFile string `json:",optional"` // NATS 侧 nkey/creds（可选）
+	Username        string `json:",optional"` // 可选；开启 NATS 鉴权时配置
+	Password        string `json:",optional"`
 }
 
 // Validate 启动校验。
 func (c *Config) Validate() error {
 	if c.Sandbox.WorkDir == "" {
 		return fmt.Errorf("Sandbox.WorkDir 不能为空")
-	}
-	if c.Auth.Enabled {
-		keys := c.ResolveAccessKeys()
-		if len(keys) == 0 {
-			return fmt.Errorf("Auth.Enabled 时必须配置 AccessKeys 或环境变量 SANDBOX_ACCESS_KEYS")
-		}
-	}
-	if c.Auth.SkewSeconds < 0 {
-		return fmt.Errorf("Auth.SkewSeconds 非法")
-	}
-	for i, cb := range c.Callbacks {
-		name := strings.TrimSpace(cb.Name)
-		if name == "" {
-			name = fmt.Sprintf("#%d", i)
-		}
-		if cb.MaxRetries < 0 || cb.TimeoutMs < 0 || cb.RetryBackoffMs < 0 {
-			return fmt.Errorf("Callbacks[%s] 重试/超时参数非法", name)
-		}
-		if strings.TrimSpace(cb.URL) != "" && strings.TrimSpace(cb.SignSecret) == "" {
-			return fmt.Errorf("Callbacks[%s].URL 非空时必须配置 SignSecret", name)
-		}
 	}
 	if c.MaxBytes < 0 {
 		return fmt.Errorf("MaxBytes 非法")
@@ -124,21 +104,22 @@ func (c *Config) Validate() error {
 	if c.Sandbox.MaxTestCases < 0 {
 		return fmt.Errorf("Sandbox.MaxTestCases 非法")
 	}
+	if len(c.EtcdRegistry.Endpoints) == 0 {
+		return fmt.Errorf("EtcdRegistry.Endpoints 不能为空")
+	}
+	if c.EtcdRegistry.LeaseTTLSeconds < 0 {
+		return fmt.Errorf("EtcdRegistry.LeaseTTLSeconds 非法")
+	}
+	if strings.TrimSpace(c.Nats.Url) == "" {
+		return fmt.Errorf("Nats.Url 不能为空")
+	}
+	if strings.TrimSpace(c.Nats.SubmitSubject) == "" ||
+		strings.TrimSpace(c.Nats.ResultSubject) == "" ||
+		strings.TrimSpace(c.Nats.Durable) == "" {
+		return fmt.Errorf("Nats 的 SubmitSubject/ResultSubject/Durable 不能为空")
+	}
+	if c.Nats.Concurrency < 0 || c.Nats.AckWaitSeconds < 0 || c.Nats.MaxDeliver < 0 {
+		return fmt.Errorf("Nats 并发/重试参数非法")
+	}
 	return nil
-}
-
-// ResolveAccessKeys 合并 yaml 与环境变量（环境变量优先覆盖同 Id）。
-func (c *Config) ResolveAccessKeys() map[string]string {
-	out := make(map[string]string)
-	for _, k := range c.Auth.AccessKeys {
-		id := strings.TrimSpace(k.Id)
-		secret := strings.TrimSpace(k.Secret)
-		if id != "" && secret != "" {
-			out[id] = secret
-		}
-	}
-	for id, secret := range auth.ParseAccessKeysEnv(os.Getenv("SANDBOX_ACCESS_KEYS")) {
-		out[id] = secret
-	}
-	return out
 }
