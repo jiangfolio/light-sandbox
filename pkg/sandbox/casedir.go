@@ -22,14 +22,14 @@ type caseInfoFile struct {
 	} `json:"cases"`
 }
 
-// resolveCases 解析测点：有 test_case_dir 则扫目录；否则退回单 stdin。
+// resolveCases 解析测点：有 test_case_dir 则扫目录；否则单次空输入运行。
 func (e *Engine) resolveCases(req *RunRequest) ([]resolvedCase, error) {
 	if req == nil {
 		return nil, fmt.Errorf("空请求")
 	}
 	dir := strings.TrimSpace(req.TestCaseDir)
 	if dir == "" {
-		return []resolvedCase{{ID: "1", Stdin: req.Stdin}}, nil
+		return []resolvedCase{{ID: "1"}}, nil
 	}
 	root := e.cfg.TestCaseRoot
 	if root == "" {

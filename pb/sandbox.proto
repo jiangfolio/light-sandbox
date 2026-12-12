@@ -14,11 +14,6 @@ message Limits {
   int64 file_size_kb = 8;
 }
 
-message FileContent {
-  string path = 1;
-  bytes content = 2;
-}
-
 message Step {
   string name = 1;
   repeated string command = 2;
@@ -58,14 +53,13 @@ message StepResult {
 
 message RunRequest {
   string language = 1;
-  repeated FileContent files = 2;
+  string files_dir = 2;     // 相对 FilesRoot：NFS 上整目录工作区文件，节点复制进沙箱
   repeated Step steps = 3;
   repeated string artifacts = 4;
-  string stdin = 5;
-  repeated string env = 6;
-  Limits limits = 7;
-  string test_case_dir = 8;
-  bool stop_on_fail = 9;
+  repeated string env = 5;
+  Limits limits = 6;
+  string test_case_dir = 7; // 相对 TestCaseRoot：测点目录（唯一输入来源）
+  bool stop_on_fail = 8;
 }
 
 message RunResponse {

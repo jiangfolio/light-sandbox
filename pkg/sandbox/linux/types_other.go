@@ -7,11 +7,6 @@ type Limits struct {
 	Network                                                       bool
 }
 
-type FileContent struct {
-	Path    string
-	Content []byte
-}
-
 type Result struct {
 	Status     string
 	ExitCode   int

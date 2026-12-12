@@ -8,15 +8,32 @@ import (
 )
 
 func TestCompileCacheKeyStable(t *testing.T) {
-	files := []FileContent{{Path: "main.c", Content: []byte("int main(){return 0;}")}}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.c"), []byte("int main(){return 0;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	build := []Step{{Name: "compile", Command: []string{"gcc", "-O2", "main.c", "-o", "main"}}}
-	k1 := CompileCacheKey("c", build, files)
-	k2 := CompileCacheKey("c", build, files)
+	k1, err := CompileCacheKey("c", build, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k2, err := CompileCacheKey("c", build, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if k1 == "" || k1 != k2 {
 		t.Fatalf("key unstable %s %s", k1, k2)
 	}
-	files2 := []FileContent{{Path: "main.c", Content: []byte("int main(){return 1;}")}}
-	if CompileCacheKey("c", build, files2) == k1 {
+
+	dir2 := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir2, "main.c"), []byte("int main(){return 1;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k3, err := CompileCacheKey("c", build, dir2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k3 == k1 {
 		t.Fatal("不同源码应不同 key")
 	}
 }
@@ -37,7 +54,14 @@ func TestCompileCachePutGet(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("ELF-fake"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	key := CompileCacheKey("c", []Step{{Command: []string{"gcc"}}}, []FileContent{{Path: "main.c", Content: []byte("x")}})
+	srcDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "main.c"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key, err := CompileCacheKey("c", []Step{{Command: []string{"gcc"}}}, srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cache.Put(key, "c", work, []string{"main"}); err != nil {
 		t.Fatal(err)
 	}

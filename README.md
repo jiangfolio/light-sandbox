@@ -25,14 +25,14 @@ NATS JetStream 任务队列 · etcd 服务发现 · NFS 共享存储 · Linux �
 业务平台 ◀─subscribe TaskResult── NATS JetStream ◀──publish──────────────┘
 编排系统 ──GET /api/v1/health | gRPC Health──▶ 沙箱节点（健康检查，无鉴权）
 服务发现   ◀──etcd lease 注册（地址/能力/负载/健康）── 沙箱节点
-跨节点共享  ◀──NFS── TestCaseRoot / OutputRoot / CompileCache.Dir
+跨节点共享  ◀──NFS── FilesRoot / TestCaseRoot / OutputRoot / CompileCache.Dir
 ```
 
 | 平面 | 组件 | 职责 |
 | --- | --- | --- |
 | 业务面 | NATS JetStream | 任务提交 + 结果回传（唯一执行入口） |
 | 控制面 | etcd | 节点自注册 / 发现；崩溃随 lease 自动摘除 |
-| 数据面 | NFS | 测点、结果明细、编译缓存跨节点共享 |
+| 数据面 | NFS | 工作区文件、测点、结果明细、编译缓存跨节点共享 |
 | 健康面 | HTTP / gRPC | `health` 探针，供容器与编排系统使用 |
 
 **完整对接协议见 [`docs/protocol.md`](docs/protocol.md)**：消息定义、投递语义、字段表、示例代码、etcd schema、版本演进。
@@ -44,8 +44,8 @@ NATS JetStream 任务队列 · etcd 服务发现 · NFS 共享存储 · Linux �
 | 强隔离 | user / mount / pid / ipc / uts / net namespace + cgroup v1/v2/hybrid + rlimit + seccomp |
 | 任务队列 | NATS JetStream 持久队列（至少一次投递），durable + 队列组多节点共享消费 |
 | 服务发现 | etcd lease 自注册（地址/能力/负载/健康），注册地址支持自动探测本机出口 IP |
-| 共享存储 | 测点 / 结果 / 编译缓存指向 NFS，跨节点共享 |
-| 多语言 | 无语言硬编码；任务传 `files` + `steps`（镜像内置 gcc/g++/go） |
+| 共享存储 | 工作区文件 / 测点 / 结果 / 编译缓存指向 NFS，跨节点共享 |
+| 多语言 | 无语言硬编码；任务传 `files_dir` + `steps`（镜像内置 gcc/g++/go） |
 | 多测点 | `test_case_dir` 指向 NFS 测点目录；编译一次按点跑，明细落盘；`stop_on_fail` 可短路 |
 | 编译缓存 | 按语言/编译命令/源码哈希复用产物；默认 TTL 7 天 |
 | 可观测 | Prometheus 指标；health 暴露 cgroup/seccomp/缓存/并发状态 |
@@ -112,7 +112,7 @@ curl -s localhost:8888/api/v1/health
 
 | 段 | 关键项 |
 | --- | --- |
-| `Sandbox` | `PoolSize` / `MaxConcurrent` / `WorkDir`（本地）/ `Seccomp` / `RequireCgroup` / `MaxTestCases` / `TestCaseRoot` / `OutputRoot` / `CompileCache` / `DefaultLimits` / `CompileLimits` |
+| `Sandbox` | `PoolSize` / `MaxConcurrent` / `WorkDir`（本地）/ `Seccomp` / `RequireCgroup` / `MaxTestCases` / `FilesRoot` / `TestCaseRoot` / `OutputRoot` / `CompileCache` / `DefaultLimits` / `CompileLimits` |
 | `Sandbox.CompileCache` | `Enabled` / `TTLSeconds`（默认 7d）/ `MaxEntries` / `Dir`（共享部署指向 NFS） |
 | `EtcdRegistry` | `Endpoints`（必填）/ `Prefix`（默认 `/light-sandbox/nodes`）/ `NodeID` / `AdvertiseHTTP` / `AdvertiseGRPC` / `LeaseTTLSeconds` / `Username` / `Password`（可选） |
 | `Nats` | `Url`（必填）/ `SubmitStream` / `ResultStream` / `SubmitSubject` / `ResultSubject` / `Durable` / `Concurrency` / `AckWaitSeconds` / `MaxDeliver` / `Username` / `Password` / `CredentialsFile`（可选） |
@@ -127,6 +127,7 @@ curl -s localhost:8888/api/v1/health
 ```yaml
 Sandbox:
   WorkDir: /var/tmp/light-sandbox         # 本地磁盘：job-* 临时目录 + .ws 挂载点
+  FilesRoot: /mnt/sandbox-nfs/files       # NFS 共享：工作区文件整目录
   TestCaseRoot: /mnt/sandbox-nfs/cases    # NFS 共享
   OutputRoot: /mnt/sandbox-nfs/outputs    # NFS 共享
   CompileCache:
@@ -145,6 +146,7 @@ message TaskResult { string task_id = 1; string state = 2; string error = 3; Run
 - 提交：发布 `TaskSubmit` 到 `sandbox.tasks.submit`（protobuf），`task_id` 可空（节点生成）。
 - 结果：订阅 `sandbox.tasks.result`；`state` 为 `done` / `failed`，`done` 时业务结果看 `result.status`（`Accepted` / `TimeLimitExceeded` / …）。
 - 至少一次投递：结果发布成功才 Ack；繁忙延迟重投；坏消息丢弃。平台可用 `Nats-Msg-Id` 去重。
+- 工作区文件走 `files_dir`（相对 `FilesRoot`，NFS），消息不再内联文件内容。
 - 多测明细落 `OutputRoot`（NFS），消息只回 `output_dir` / `cases_file` 相对路径。
 
 ## 部署
@@ -165,7 +167,7 @@ curl -s localhost:8888/api/v1/health
 | `8888` | HTTP `/api/v1/health` |
 | `8889` | gRPC `sandbox.Sandbox/Health` |
 
-多节点部署：NFS 卷挂载到 `TestCaseRoot` / `OutputRoot` / `CompileCache.Dir`；NATS / etcd 通过配置段接入。
+多节点部署：NFS 卷挂载到 `FilesRoot` / `TestCaseRoot` / `OutputRoot` / `CompileCache.Dir`；NATS / etcd 通过配置段接入。
 
 ```bash
 make docker-build

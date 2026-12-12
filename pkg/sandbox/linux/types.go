@@ -14,12 +14,6 @@ type Limits struct {
 	FileSizeKb int64
 }
 
-// FileContent 工作区文件。
-type FileContent struct {
-	Path    string
-	Content []byte
-}
-
 // Result 单步执行结果（含计量字段）。
 type Result struct {
 	Status     string

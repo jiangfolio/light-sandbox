@@ -87,9 +87,9 @@ func TestResolveCasesMaxLimit(t *testing.T) {
 	if err != nil || len(got) != 3 {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
-	got, err = e.resolveCases(&RunRequest{Stdin: "only"})
-	if err != nil || len(got) != 1 || got[0].Stdin != "only" {
-		t.Fatalf("stdin fallback: %+v err=%v", got, err)
+	got, err = e.resolveCases(&RunRequest{})
+	if err != nil || len(got) != 1 || got[0].ID != "1" || got[0].StdinPath != "" {
+		t.Fatalf("空输入单跑: %+v err=%v", got, err)
 	}
 }
 

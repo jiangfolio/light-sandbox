@@ -38,6 +38,7 @@ type SandboxConf struct {
 	DefaultLimits  LimitsConf       `json:",optional"`     // 运行步默认
 	CompileLimits  LimitsConf       `json:",optional"`     // 编译步默认（与运行分离）
 	MaxTestCases   int              `json:",default=2048"` // 单次多测上限
+	FilesRoot      string           `json:",optional"`     // 工作区文件根（NFS 挂载点）；空则 WorkDir/files
 	TestCaseRoot   string           `json:",optional"`     // 测点根（NFS 挂载点）；空则 WorkDir/cases
 	OutputRoot     string           `json:",optional"`     // 多测结果落盘根（NFS 挂载点）；空则 WorkDir/outputs
 }

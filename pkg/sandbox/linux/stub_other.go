@@ -22,9 +22,9 @@ func DetectCgroupRoot(string) (string, error) {
 
 func NewCgroupManager(string) *CgroupManager { return &CgroupManager{} }
 
-func (m *CgroupManager) Available() bool          { return false }
-func (m *CgroupManager) Root() string             { return "" }
-func (m *CgroupManager) Version() CgroupVersion   { return CgroupNone }
+func (m *CgroupManager) Available() bool        { return false }
+func (m *CgroupManager) Root() string           { return "" }
+func (m *CgroupManager) Version() CgroupVersion { return CgroupNone }
 func (m *CgroupManager) Create(Limits) (*CgroupHandle, error) {
 	return nil, fmt.Errorf("沙箱仅支持 Linux")
 }
@@ -47,12 +47,12 @@ func NewRunner(string, *CgroupManager, bool, string) (*Runner, error) {
 
 func DeriveWorkMount(workRoot string) string { return workRoot + ".ws" }
 
-func (r *Runner) PrepareWorkdir([]FileContent) (string, error) {
+func (r *Runner) PrepareWorkdir() (string, error) {
 	return "", fmt.Errorf("沙箱仅支持 Linux")
 }
 
 func (r *Runner) CleanupWorkdir(string) {}
 
-func (r *Runner) RunStep(context.Context, string, []string, string, string, []string, Limits) Result {
+func (r *Runner) RunStep(context.Context, string, []string, string, []string, Limits) Result {
 	return Result{Status: StatusInternalError, Message: "沙箱仅支持 Linux"}
 }

@@ -121,58 +121,6 @@ func (x *Limits) GetFileSizeKb() int64 {
 	return 0
 }
 
-type FileContent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FileContent) Reset() {
-	*x = FileContent{}
-	mi := &file_pb_sandbox_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FileContent) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FileContent) ProtoMessage() {}
-
-func (x *FileContent) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FileContent.ProtoReflect.Descriptor instead.
-func (*FileContent) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *FileContent) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *FileContent) GetContent() []byte {
-	if x != nil {
-		return x.Content
-	}
-	return nil
-}
-
 type Step struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -184,7 +132,7 @@ type Step struct {
 
 func (x *Step) Reset() {
 	*x = Step{}
-	mi := &file_pb_sandbox_proto_msgTypes[2]
+	mi := &file_pb_sandbox_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -196,7 +144,7 @@ func (x *Step) String() string {
 func (*Step) ProtoMessage() {}
 
 func (x *Step) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[2]
+	mi := &file_pb_sandbox_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -209,7 +157,7 @@ func (x *Step) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Step.ProtoReflect.Descriptor instead.
 func (*Step) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{2}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Step) GetName() string {
@@ -252,7 +200,7 @@ type ExecResult struct {
 
 func (x *ExecResult) Reset() {
 	*x = ExecResult{}
-	mi := &file_pb_sandbox_proto_msgTypes[3]
+	mi := &file_pb_sandbox_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -264,7 +212,7 @@ func (x *ExecResult) String() string {
 func (*ExecResult) ProtoMessage() {}
 
 func (x *ExecResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[3]
+	mi := &file_pb_sandbox_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -277,7 +225,7 @@ func (x *ExecResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecResult.ProtoReflect.Descriptor instead.
 func (*ExecResult) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{3}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ExecResult) GetId() string {
@@ -379,7 +327,7 @@ type StepResult struct {
 
 func (x *StepResult) Reset() {
 	*x = StepResult{}
-	mi := &file_pb_sandbox_proto_msgTypes[4]
+	mi := &file_pb_sandbox_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +339,7 @@ func (x *StepResult) String() string {
 func (*StepResult) ProtoMessage() {}
 
 func (x *StepResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[4]
+	mi := &file_pb_sandbox_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +352,7 @@ func (x *StepResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepResult.ProtoReflect.Descriptor instead.
 func (*StepResult) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{4}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *StepResult) GetIndex() int32 {
@@ -508,21 +456,20 @@ func (x *StepResult) GetCases() []*ExecResult {
 type RunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Language      string                 `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
-	Files         []*FileContent         `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	FilesDir      string                 `protobuf:"bytes,2,opt,name=files_dir,json=filesDir,proto3" json:"files_dir,omitempty"` // 相对 FilesRoot：NFS 上整目录工作区文件，节点复制进沙箱
 	Steps         []*Step                `protobuf:"bytes,3,rep,name=steps,proto3" json:"steps,omitempty"`
 	Artifacts     []string               `protobuf:"bytes,4,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
-	Stdin         string                 `protobuf:"bytes,5,opt,name=stdin,proto3" json:"stdin,omitempty"`
-	Env           []string               `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty"`
-	Limits        *Limits                `protobuf:"bytes,7,opt,name=limits,proto3" json:"limits,omitempty"`
-	TestCaseDir   string                 `protobuf:"bytes,8,opt,name=test_case_dir,json=testCaseDir,proto3" json:"test_case_dir,omitempty"`
-	StopOnFail    bool                   `protobuf:"varint,9,opt,name=stop_on_fail,json=stopOnFail,proto3" json:"stop_on_fail,omitempty"`
+	Env           []string               `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
+	Limits        *Limits                `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
+	TestCaseDir   string                 `protobuf:"bytes,7,opt,name=test_case_dir,json=testCaseDir,proto3" json:"test_case_dir,omitempty"` // 相对 TestCaseRoot：测点目录（唯一输入来源）
+	StopOnFail    bool                   `protobuf:"varint,8,opt,name=stop_on_fail,json=stopOnFail,proto3" json:"stop_on_fail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunRequest) Reset() {
 	*x = RunRequest{}
-	mi := &file_pb_sandbox_proto_msgTypes[5]
+	mi := &file_pb_sandbox_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +481,7 @@ func (x *RunRequest) String() string {
 func (*RunRequest) ProtoMessage() {}
 
 func (x *RunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[5]
+	mi := &file_pb_sandbox_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -547,7 +494,7 @@ func (x *RunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
 func (*RunRequest) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{5}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RunRequest) GetLanguage() string {
@@ -557,11 +504,11 @@ func (x *RunRequest) GetLanguage() string {
 	return ""
 }
 
-func (x *RunRequest) GetFiles() []*FileContent {
+func (x *RunRequest) GetFilesDir() string {
 	if x != nil {
-		return x.Files
+		return x.FilesDir
 	}
-	return nil
+	return ""
 }
 
 func (x *RunRequest) GetSteps() []*Step {
@@ -576,13 +523,6 @@ func (x *RunRequest) GetArtifacts() []string {
 		return x.Artifacts
 	}
 	return nil
-}
-
-func (x *RunRequest) GetStdin() string {
-	if x != nil {
-		return x.Stdin
-	}
-	return ""
 }
 
 func (x *RunRequest) GetEnv() []string {
@@ -628,7 +568,7 @@ type RunResponse struct {
 
 func (x *RunResponse) Reset() {
 	*x = RunResponse{}
-	mi := &file_pb_sandbox_proto_msgTypes[6]
+	mi := &file_pb_sandbox_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +580,7 @@ func (x *RunResponse) String() string {
 func (*RunResponse) ProtoMessage() {}
 
 func (x *RunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[6]
+	mi := &file_pb_sandbox_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +593,7 @@ func (x *RunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunResponse.ProtoReflect.Descriptor instead.
 func (*RunResponse) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{6}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RunResponse) GetStatus() string {
@@ -716,7 +656,7 @@ type TaskSubmit struct {
 
 func (x *TaskSubmit) Reset() {
 	*x = TaskSubmit{}
-	mi := &file_pb_sandbox_proto_msgTypes[7]
+	mi := &file_pb_sandbox_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -728,7 +668,7 @@ func (x *TaskSubmit) String() string {
 func (*TaskSubmit) ProtoMessage() {}
 
 func (x *TaskSubmit) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[7]
+	mi := &file_pb_sandbox_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -741,7 +681,7 @@ func (x *TaskSubmit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSubmit.ProtoReflect.Descriptor instead.
 func (*TaskSubmit) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{7}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *TaskSubmit) GetTaskId() string {
@@ -771,7 +711,7 @@ type TaskResult struct {
 
 func (x *TaskResult) Reset() {
 	*x = TaskResult{}
-	mi := &file_pb_sandbox_proto_msgTypes[8]
+	mi := &file_pb_sandbox_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -783,7 +723,7 @@ func (x *TaskResult) String() string {
 func (*TaskResult) ProtoMessage() {}
 
 func (x *TaskResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[8]
+	mi := &file_pb_sandbox_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -796,7 +736,7 @@ func (x *TaskResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskResult.ProtoReflect.Descriptor instead.
 func (*TaskResult) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{8}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TaskResult) GetTaskId() string {
@@ -835,7 +775,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_pb_sandbox_proto_msgTypes[9]
+	mi := &file_pb_sandbox_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -847,7 +787,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[9]
+	mi := &file_pb_sandbox_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -860,7 +800,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{9}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{8}
 }
 
 type HealthResponse struct {
@@ -879,7 +819,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_pb_sandbox_proto_msgTypes[10]
+	mi := &file_pb_sandbox_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -891,7 +831,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pb_sandbox_proto_msgTypes[10]
+	mi := &file_pb_sandbox_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -904,7 +844,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_pb_sandbox_proto_rawDescGZIP(), []int{10}
+	return file_pb_sandbox_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *HealthResponse) GetOk() bool {
@@ -977,10 +917,7 @@ const file_pb_sandbox_proto_rawDesc = "" +
 	"\x04proc\x18\x06 \x01(\x03R\x04proc\x12\x18\n" +
 	"\anetwork\x18\a \x01(\bR\anetwork\x12 \n" +
 	"\ffile_size_kb\x18\b \x01(\x03R\n" +
-	"fileSizeKb\";\n" +
-	"\vFileContent\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
-	"\acontent\x18\x02 \x01(\fR\acontent\"F\n" +
+	"fileSizeKb\"F\n" +
 	"\x04Step\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x02 \x03(\tR\acommand\x12\x10\n" +
@@ -1019,18 +956,17 @@ const file_pb_sandbox_proto_rawDesc = "" +
 	"\amessage\x18\f \x01(\tR\amessage\x12\x1d\n" +
 	"\n" +
 	"oom_killed\x18\r \x01(\bR\toomKilled\x12)\n" +
-	"\x05cases\x18\x0e \x03(\v2\x13.sandbox.ExecResultR\x05cases\"\xae\x02\n" +
+	"\x05cases\x18\x0e \x03(\v2\x13.sandbox.ExecResultR\x05cases\"\x89\x02\n" +
 	"\n" +
 	"RunRequest\x12\x1a\n" +
-	"\blanguage\x18\x01 \x01(\tR\blanguage\x12*\n" +
-	"\x05files\x18\x02 \x03(\v2\x14.sandbox.FileContentR\x05files\x12#\n" +
+	"\blanguage\x18\x01 \x01(\tR\blanguage\x12\x1b\n" +
+	"\tfiles_dir\x18\x02 \x01(\tR\bfilesDir\x12#\n" +
 	"\x05steps\x18\x03 \x03(\v2\r.sandbox.StepR\x05steps\x12\x1c\n" +
-	"\tartifacts\x18\x04 \x03(\tR\tartifacts\x12\x14\n" +
-	"\x05stdin\x18\x05 \x01(\tR\x05stdin\x12\x10\n" +
-	"\x03env\x18\x06 \x03(\tR\x03env\x12'\n" +
-	"\x06limits\x18\a \x01(\v2\x0f.sandbox.LimitsR\x06limits\x12\"\n" +
-	"\rtest_case_dir\x18\b \x01(\tR\vtestCaseDir\x12 \n" +
-	"\fstop_on_fail\x18\t \x01(\bR\n" +
+	"\tartifacts\x18\x04 \x03(\tR\tartifacts\x12\x10\n" +
+	"\x03env\x18\x05 \x03(\tR\x03env\x12'\n" +
+	"\x06limits\x18\x06 \x01(\v2\x0f.sandbox.LimitsR\x06limits\x12\"\n" +
+	"\rtest_case_dir\x18\a \x01(\tR\vtestCaseDir\x12 \n" +
+	"\fstop_on_fail\x18\b \x01(\bR\n" +
 	"stopOnFail\"\xec\x01\n" +
 	"\vRunResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
@@ -1079,35 +1015,33 @@ func file_pb_sandbox_proto_rawDescGZIP() []byte {
 	return file_pb_sandbox_proto_rawDescData
 }
 
-var file_pb_sandbox_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_pb_sandbox_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_pb_sandbox_proto_goTypes = []any{
 	(*Limits)(nil),         // 0: sandbox.Limits
-	(*FileContent)(nil),    // 1: sandbox.FileContent
-	(*Step)(nil),           // 2: sandbox.Step
-	(*ExecResult)(nil),     // 3: sandbox.ExecResult
-	(*StepResult)(nil),     // 4: sandbox.StepResult
-	(*RunRequest)(nil),     // 5: sandbox.RunRequest
-	(*RunResponse)(nil),    // 6: sandbox.RunResponse
-	(*TaskSubmit)(nil),     // 7: sandbox.TaskSubmit
-	(*TaskResult)(nil),     // 8: sandbox.TaskResult
-	(*HealthRequest)(nil),  // 9: sandbox.HealthRequest
-	(*HealthResponse)(nil), // 10: sandbox.HealthResponse
+	(*Step)(nil),           // 1: sandbox.Step
+	(*ExecResult)(nil),     // 2: sandbox.ExecResult
+	(*StepResult)(nil),     // 3: sandbox.StepResult
+	(*RunRequest)(nil),     // 4: sandbox.RunRequest
+	(*RunResponse)(nil),    // 5: sandbox.RunResponse
+	(*TaskSubmit)(nil),     // 6: sandbox.TaskSubmit
+	(*TaskResult)(nil),     // 7: sandbox.TaskResult
+	(*HealthRequest)(nil),  // 8: sandbox.HealthRequest
+	(*HealthResponse)(nil), // 9: sandbox.HealthResponse
 }
 var file_pb_sandbox_proto_depIdxs = []int32{
-	3,  // 0: sandbox.StepResult.cases:type_name -> sandbox.ExecResult
-	1,  // 1: sandbox.RunRequest.files:type_name -> sandbox.FileContent
-	2,  // 2: sandbox.RunRequest.steps:type_name -> sandbox.Step
-	0,  // 3: sandbox.RunRequest.limits:type_name -> sandbox.Limits
-	4,  // 4: sandbox.RunResponse.steps:type_name -> sandbox.StepResult
-	5,  // 5: sandbox.TaskSubmit.request:type_name -> sandbox.RunRequest
-	6,  // 6: sandbox.TaskResult.result:type_name -> sandbox.RunResponse
-	9,  // 7: sandbox.Sandbox.Health:input_type -> sandbox.HealthRequest
-	10, // 8: sandbox.Sandbox.Health:output_type -> sandbox.HealthResponse
-	8,  // [8:9] is the sub-list for method output_type
-	7,  // [7:8] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	2, // 0: sandbox.StepResult.cases:type_name -> sandbox.ExecResult
+	1, // 1: sandbox.RunRequest.steps:type_name -> sandbox.Step
+	0, // 2: sandbox.RunRequest.limits:type_name -> sandbox.Limits
+	3, // 3: sandbox.RunResponse.steps:type_name -> sandbox.StepResult
+	4, // 4: sandbox.TaskSubmit.request:type_name -> sandbox.RunRequest
+	5, // 5: sandbox.TaskResult.result:type_name -> sandbox.RunResponse
+	8, // 6: sandbox.Sandbox.Health:input_type -> sandbox.HealthRequest
+	9, // 7: sandbox.Sandbox.Health:output_type -> sandbox.HealthResponse
+	7, // [7:8] is the sub-list for method output_type
+	6, // [6:7] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_pb_sandbox_proto_init() }
@@ -1121,7 +1055,7 @@ func file_pb_sandbox_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pb_sandbox_proto_rawDesc), len(file_pb_sandbox_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

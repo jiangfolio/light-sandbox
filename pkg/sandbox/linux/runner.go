@@ -44,27 +44,8 @@ func NewRunner(workRoot string, cg *CgroupManager, seccomp bool, selfPath string
 	return &Runner{WorkRoot: workRoot, WorkMount: workMount, Cgroup: cg, Seccomp: seccomp, SelfPath: self}, nil
 }
 
-func (r *Runner) PrepareWorkdir(files []FileContent) (string, error) {
-	dir, err := ensureWorkTree(r.WorkRoot)
-	if err != nil {
-		return "", err
-	}
-	for _, f := range files {
-		full, err := SafeJoin(dir, f.Path)
-		if err != nil {
-			_ = os.RemoveAll(dir)
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			_ = os.RemoveAll(dir)
-			return "", err
-		}
-		if err := os.WriteFile(full, f.Content, 0o644); err != nil {
-			_ = os.RemoveAll(dir)
-			return "", err
-		}
-	}
-	return dir, nil
+func (r *Runner) PrepareWorkdir() (string, error) {
+	return ensureWorkTree(r.WorkRoot)
 }
 
 func (r *Runner) CleanupWorkdir(dir string) {
@@ -74,8 +55,8 @@ func (r *Runner) CleanupWorkdir(dir string) {
 }
 
 // RunStep 在沙箱中执行单步，并合并 cgroup + rusage 计量。
-// stdinFile 非空时优先从文件读标准输入（多测点路径）；否则使用 stdin 字符串。
-func (r *Runner) RunStep(ctx context.Context, workDir string, command []string, stdin string, stdinFile string, env []string, lim Limits) Result {
+// stdinFile 非空时从文件读标准输入；为空则子进程读 /dev/null（空输入）。
+func (r *Runner) RunStep(ctx context.Context, workDir string, command []string, stdinFile string, env []string, lim Limits) Result {
 	if len(command) == 0 {
 		return Result{Status: StatusFileError, Message: "空命令"}
 	}
@@ -149,8 +130,6 @@ func (r *Runner) RunStep(ctx context.Context, workDir string, command []string, 
 		}
 		defer inFile.Close()
 		cmd.Stdin = inFile
-	} else {
-		cmd.Stdin = strings.NewReader(stdin)
 	}
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW

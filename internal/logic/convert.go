@@ -10,13 +10,6 @@ func FromPBRunRequest(in *pb.RunRequest) *sandbox.RunRequest {
 	if in == nil {
 		return &sandbox.RunRequest{}
 	}
-	files := make([]sandbox.FileContent, 0, len(in.Files))
-	for _, f := range in.Files {
-		if f == nil {
-			continue
-		}
-		files = append(files, sandbox.FileContent{Path: f.Path, Content: append([]byte{}, f.Content...)})
-	}
 	steps := make([]sandbox.Step, 0, len(in.Steps))
 	for _, s := range in.Steps {
 		if s == nil {
@@ -43,10 +36,9 @@ func FromPBRunRequest(in *pb.RunRequest) *sandbox.RunRequest {
 	}
 	return &sandbox.RunRequest{
 		Language:    in.Language,
-		Files:       files,
+		FilesDir:    in.FilesDir,
 		Steps:       steps,
 		Artifacts:   append([]string{}, in.Artifacts...),
-		Stdin:       in.Stdin,
 		TestCaseDir: in.TestCaseDir,
 		StopOnFail:  in.StopOnFail,
 		Env:         in.Env,

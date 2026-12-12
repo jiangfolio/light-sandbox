@@ -31,19 +31,54 @@ func natsConn(t *testing.T) (*nats.Conn, nats.JetStreamContext) {
 	return nc, js
 }
 
-// taskRequest 构造一个 C 编译+运行任务。
-func taskRequest(stdin string) *pb.RunRequest {
+// addSrc 读两个整数求和；printfSrc 无输入直接打印 42。
+const (
+	addSrc    = "#include <stdio.h>\nint main(){int a,b;if(scanf(\"%d %d\",&a,&b)!=2)return 1;printf(\"%d\\n\",a+b);return 0;}\n"
+	printfSrc = "#include <stdio.h>\nint main(){printf(\"42\\n\");return 0;}\n"
+)
+
+// uniqueID 生成测试内唯一的目录后缀，避免不同用例互相覆盖暂存目录。
+func uniqueID(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
+}
+
+// stageSource 把 main.c 写入 FilesRoot/<id>，返回相对 FilesRoot 的 files_dir。
+func stageSource(t *testing.T, id, content string) string {
+	t.Helper()
+	dir := filepath.Join(sandboxWorkDir, "files", id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.c"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// stageCases 把若干 .in 写入 TestCaseRoot/<id>，返回相对 TestCaseRoot 的 test_case_dir。
+func stageCases(t *testing.T, id string, inputs []string) string {
+	t.Helper()
+	dir := filepath.Join(sandboxWorkDir, "cases", id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, in := range inputs {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.in", i+1)), []byte(in), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id
+}
+
+// taskRequest 构造一个 C 编译+运行任务（源码从 files_dir 复制）。
+func taskRequest(filesDir string) *pb.RunRequest {
 	return &pb.RunRequest{
 		Language: "c",
-		Files: []*pb.FileContent{{
-			Path:    "main.c",
-			Content: []byte("#include <stdio.h>\nint main(){int a,b;scanf(\"%d %d\",&a,&b);printf(\"%d\\n\",a+b);return 0;}\n"),
-		}},
+		FilesDir: filesDir,
 		Steps: []*pb.Step{
 			{Name: "compile", Command: []string{"gcc", "-O2", "main.c", "-o", "main"}},
 			{Name: "run", Command: []string{"./main"}},
 		},
-		Stdin:     stdin,
 		Artifacts: []string{"main"},
 		Limits: &pb.Limits{
 			CpuMs: 10000, ClockMs: 20000, MemoryKb: 262144,
@@ -109,7 +144,8 @@ func lastStep(r *pb.RunResponse) *pb.StepResult {
 func TestTaskRun(t *testing.T) {
 	nc, js := natsConn(t)
 
-	sub := &pb.TaskSubmit{Request: taskRequest("40 2\n")}
+	// 无 test_case_dir：单次空输入运行，stdout 内联回传
+	sub := &pb.TaskSubmit{Request: taskRequest(stageSource(t, uniqueID("run"), printfSrc))}
 	id := publish(t, js, sub)
 	res := collect(t, nc, map[string]bool{id: true}, 30*time.Second)[id]
 
@@ -129,8 +165,7 @@ func TestTaskRun(t *testing.T) {
 func TestTaskCompileError(t *testing.T) {
 	nc, js := natsConn(t)
 
-	req := taskRequest("")
-	req.Files[0].Content = []byte("int main(){ this is not c }\n")
+	req := taskRequest(stageSource(t, uniqueID("bad"), "int main(){ this is not c }\n"))
 	id := publish(t, js, &pb.TaskSubmit{Request: req})
 	res := collect(t, nc, map[string]bool{id: true}, 30*time.Second)[id]
 
@@ -148,21 +183,10 @@ func TestTaskCompileError(t *testing.T) {
 func TestTaskMultiCase(t *testing.T) {
 	nc, js := natsConn(t)
 
-	// 预置测点：TestCaseRoot = workDir/cases
-	casesDir := filepath.Join(sandboxWorkDir, "cases", "e2e", "add")
-	if err := os.MkdirAll(casesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	// 源码落 FilesRoot，测点落 TestCaseRoot（workDir 下默认根）
 	inputs := []string{"1 2\n", "40 2\n", "100 200\n"}
-	for i, in := range inputs {
-		if err := os.WriteFile(filepath.Join(casesDir, fmt.Sprintf("%d.in", i+1)), []byte(in), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	req := taskRequest("")
-	req.Stdin = ""
-	req.TestCaseDir = "e2e/add"
+	req := taskRequest(stageSource(t, uniqueID("multi"), addSrc))
+	req.TestCaseDir = stageCases(t, uniqueID("multi-cases"), inputs)
 	req.StopOnFail = false
 	id := publish(t, js, &pb.TaskSubmit{Request: req})
 	res := collect(t, nc, map[string]bool{id: true}, 30*time.Second)[id]
@@ -203,7 +227,7 @@ func TestTaskConcurrent(t *testing.T) {
 
 	const n = 6
 	ids := make(map[string]bool, n)
-	req := taskRequest("7 8\n")
+	req := taskRequest(stageSource(t, uniqueID("conc"), printfSrc))
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("conc-%d-%d", time.Now().UnixNano(), i)
 		ids[id] = true
@@ -214,7 +238,7 @@ func TestTaskConcurrent(t *testing.T) {
 		if res.State != "done" || res.Result == nil || res.Result.Status != "Accepted" {
 			t.Fatalf("task %s state=%s result=%+v", id, res.State, res.Result)
 		}
-		if last := lastStep(res.Result); last == nil || !strings.Contains(last.Stdout, "15") {
+		if last := lastStep(res.Result); last == nil || !strings.Contains(last.Stdout, "42") {
 			t.Fatalf("task %s last=%+v", id, last)
 		}
 	}
@@ -229,7 +253,7 @@ func TestTaskBadMessage(t *testing.T) {
 		t.Fatalf("publish garbage: %v", err)
 	}
 
-	id := publish(t, js, &pb.TaskSubmit{Request: taskRequest("1 1\n")})
+	id := publish(t, js, &pb.TaskSubmit{Request: taskRequest(stageSource(t, uniqueID("badmsg"), printfSrc))})
 	res := collect(t, nc, map[string]bool{id: true}, 30*time.Second)[id]
 	if res.State != "done" || res.Result == nil || res.Result.Status != "Accepted" {
 		t.Fatalf("state=%s result=%+v", res.State, res.Result)

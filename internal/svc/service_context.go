@@ -56,6 +56,10 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	if cacheTTL <= 0 {
 		cacheTTL = 7 * 24 * time.Hour
 	}
+	filesRoot := c.Sandbox.FilesRoot
+	if filesRoot == "" {
+		filesRoot = c.Sandbox.WorkDir + "/files"
+	}
 	testCaseRoot := c.Sandbox.TestCaseRoot
 	if testCaseRoot == "" {
 		testCaseRoot = c.Sandbox.WorkDir + "/cases"
@@ -75,6 +79,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		DefaultLimits:  lim,
 		CompileLimits:  compileLim,
 		MaxTestCases:   c.Sandbox.MaxTestCases,
+		FilesRoot:      filesRoot,
 		TestCaseRoot:   testCaseRoot,
 		OutputRoot:     outputRoot,
 		CompileCache: sandbox.CompileCacheConfig{

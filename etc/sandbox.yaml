@@ -31,7 +31,8 @@ Sandbox:
   NetworkDefault: false
   RequireCgroup: true
   MaxTestCases: 2048
-  # 以下三个目录在云原生部署时指向 NFS 挂载点，实现跨节点共享
+  # 以下目录在云原生部署时指向 NFS 挂载点，实现跨节点共享
+  FilesRoot: ""              # 空则 WorkDir/files；工作区文件整目录（NFS），共享部署指向 NFS
   TestCaseRoot: ""           # 空则 WorkDir/cases；共享部署指向 NFS（如 /mnt/sandbox-nfs/cases）
   OutputRoot: ""             # 空则 WorkDir/outputs；多测结果落盘，共享部署指向 NFS
   CompileCache:

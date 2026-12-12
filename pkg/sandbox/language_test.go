@@ -7,8 +7,8 @@ import (
 
 func TestResolveStepsRunOnly(t *testing.T) {
 	req := &RunRequest{
-		Files: []FileContent{{Path: "main.py", Content: []byte("print(1)")}},
-		Steps: []Step{{Command: []string{"python3", "-u", "main.py"}}},
+		FilesDir: "task-1",
+		Steps:    []Step{{Command: []string{"python3", "-u", "main.py"}}},
 	}
 	steps, err := ResolveSteps(req)
 	if err != nil {

@@ -14,16 +14,17 @@ func TestWorkspaceMountAndSiblingHidden(t *testing.T) {
 	requirePython(t)
 	eng := newTestEngine(t, true)
 
-	// 1. 先占住一个兄弟作业目录，模拟并发提交
+	// 1. 先占住一个兄弟作业目录，模拟并发提交（文件暂存在主协程完成）
+	holdDir := stageFile(t, secFilesRoot, "main.py", "import time\ntime.sleep(1.2)\nprint('hold')\n")
 	hold := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		_, _ = eng.Run(t.Context(), &sandbox.RunRequest{
-			Files:  []sandbox.FileContent{{Path: "main.py", Content: []byte("import time\ntime.sleep(1.2)\nprint('hold')\n")}},
-			Steps:  []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
-			Limits: baseLimits(),
+			FilesDir: holdDir,
+			Steps:    []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
+			Limits:   baseLimits(),
 		})
 		close(hold)
 	}()

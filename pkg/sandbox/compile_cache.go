@@ -74,8 +74,8 @@ func (c *CompileCache) Stats() (hits, misses int64) {
 	return c.hits.Load(), c.misses.Load()
 }
 
-// CompileCacheKey 根据语言、编译步与源文件生成稳定缓存键。
-func CompileCacheKey(lang string, build []Step, files []FileContent) string {
+// CompileCacheKey 根据语言、编译步与工作区目录生成稳定缓存键。
+func CompileCacheKey(lang string, build []Step, srcDir string) (string, error) {
 	h := sha256.New()
 	_, _ = io.WriteString(h, "v1\n")
 	_, _ = io.WriteString(h, strings.ToLower(strings.TrimSpace(lang))+"\n")
@@ -85,14 +85,46 @@ func CompileCacheKey(lang string, build []Step, files []FileContent) string {
 		sort.Strings(envs)
 		_, _ = io.WriteString(h, "env:"+strings.Join(envs, "\x00")+"\n")
 	}
-	sorted := append([]FileContent{}, files...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
-	for _, f := range sorted {
-		_, _ = io.WriteString(h, "file:"+f.Path+"\n")
-		sum := sha256.Sum256(f.Content)
+	if err := hashDirTree(h, srcDir); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// hashDirTree 按相对路径排序后，将目录下每个普通文件的内容哈希写入 h；空目录不参与。
+func hashDirTree(h io.Writer, root string) error {
+	if root == "" {
+		return nil
+	}
+	var paths []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil // 只对普通文件取哈希，跳过软链/设备等
+		}
+		paths = append(paths, path)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		_, _ = io.WriteString(h, "file:"+filepath.ToSlash(rel)+"\n")
+		sum := sha256.Sum256(data)
 		_, _ = io.WriteString(h, hex.EncodeToString(sum[:])+"\n")
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return nil
 }
 
 // Get 命中则把产物还原到 workDir，返回 true。

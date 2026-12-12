@@ -27,30 +27,22 @@ type Limits struct {
 	FileSizeKb int64 `json:"file_size_kb"`
 }
 
-// FileContent 写入沙箱工作目录的文件。
-type FileContent struct {
-	Path    string `json:"path"`
-	Content []byte `json:"content"`
-}
-
-// resolvedCase 引擎内部测点：多测来自目录文件，单测来自 stdin 字符串。
+// resolvedCase 引擎内部测点：多测来自目录文件；无 test_case_dir 时为单次空输入。
 type resolvedCase struct {
 	ID        string
-	Stdin     string // 单测内联；多测为空
-	StdinPath string // 多测绝对路径；单测为空
+	StdinPath string // 多测输入文件绝对路径；单次空输入为空
 }
 
-// RunRequest 一次同步执行请求：files + steps（最后一步运行，前面编译）。
+// RunRequest 一次同步执行请求：files_dir + steps（最后一步运行，前面编译）。
 type RunRequest struct {
-	Language    string        `json:"language,omitempty"` // 仅作编译缓存命名空间，不解析工具链
-	Files       []FileContent `json:"files,omitempty"`
-	Steps       []Step        `json:"steps"`
-	Artifacts   []string      `json:"artifacts,omitempty"`     // 编译成功后写入缓存的相对路径
-	Stdin       string        `json:"stdin,omitempty"`         // 无 test_case_dir 时作为唯一测点输入
-	TestCaseDir string        `json:"test_case_dir,omitempty"` // 相对 TestCaseRoot；多测唯一入口
-	StopOnFail  bool          `json:"stop_on_fail,omitempty"`
-	Env         []string      `json:"env,omitempty"`
-	Limits      Limits        `json:"limits"`
+	Language    string   `json:"language,omitempty"`  // 仅作编译缓存命名空间，不解析工具链
+	FilesDir    string   `json:"files_dir,omitempty"` // 相对 FilesRoot：NFS 工作区文件目录
+	Steps       []Step   `json:"steps"`
+	Artifacts   []string `json:"artifacts,omitempty"`     // 编译成功后写入缓存的相对路径
+	TestCaseDir string   `json:"test_case_dir,omitempty"` // 相对 TestCaseRoot；有则多测，空则单次空输入
+	StopOnFail  bool     `json:"stop_on_fail,omitempty"`
+	Env         []string `json:"env,omitempty"`
+	Limits      Limits   `json:"limits"`
 }
 
 // ExecResult 单次执行单元计量（step 平铺字段与 cases[] 元素同源）。
@@ -132,6 +124,7 @@ type EngineConfig struct {
 	RunAsGID       int
 	SelfPath       string // 可选：沙箱引导可执行文件，默认 os.Executable
 	CompileCache   CompileCacheConfig
+	FilesRoot      string // 工作区文件根目录（NFS 共享）
 	TestCaseRoot   string // 运维同步的测点根目录
 	OutputRoot     string // 多测结果落盘根目录
 	MaxTestCases   int    // 单次多测上限；<=0 用 DefaultMaxTestCases

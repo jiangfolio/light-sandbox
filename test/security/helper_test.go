@@ -31,10 +31,37 @@ func findSelfBinary(t *testing.T) string {
 	return ""
 }
 
+const (
+	secWorkDir   = "/var/tmp/light-sandbox-sec"
+	secFilesRoot = secWorkDir + "/files"
+)
+
+// stageFile 在 filesRoot 下创建唯一子目录并写入单个文件，返回相对 FilesRoot 的目录。
+func stageFile(t *testing.T, filesRoot, name, content string) string {
+	t.Helper()
+	if err := os.MkdirAll(filesRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(filesRoot, "files-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(filesRoot, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rel
+}
+
 func newTestEngine(t *testing.T, seccomp bool) *sandbox.Engine {
 	t.Helper()
 	eng, err := sandbox.NewEngine(sandbox.EngineConfig{
-		WorkDir:       "/var/tmp/light-sandbox-sec",
+		WorkDir:       secWorkDir,
+		FilesRoot:     secFilesRoot,
 		MaxConcurrent: 4,
 		PoolSize:      2,
 		Seccomp:       seccomp,
@@ -55,9 +82,9 @@ func newTestEngine(t *testing.T, seccomp bool) *sandbox.Engine {
 func runPython(t *testing.T, eng *sandbox.Engine, code string, lim sandbox.Limits) *sandbox.RunResult {
 	t.Helper()
 	res, err := eng.Run(t.Context(), &sandbox.RunRequest{
-		Files:  []sandbox.FileContent{{Path: "main.py", Content: []byte(code)}},
-		Steps:  []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
-		Limits: lim,
+		FilesDir: stageFile(t, secFilesRoot, "main.py", code),
+		Steps:    []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
+		Limits:   lim,
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)

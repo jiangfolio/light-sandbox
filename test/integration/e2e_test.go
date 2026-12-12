@@ -18,6 +18,7 @@ import (
 
 	"github.com/jiangbyte/light-sandbox/pb"
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	"go.etcd.io/etcd/server/v3/embed"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -59,6 +60,22 @@ func startEmbeddedNATS(storeDir string) (string, func(), error) {
 		return "", nil, fmt.Errorf("embedded nats not ready")
 	}
 	return fmt.Sprintf("nats://127.0.0.1:%d", port), srv.Shutdown, nil
+}
+
+// resetStreams 尽力删除 e2e 专属 stream，避免历史消息/残留状态干扰；失败不致命。
+func resetStreams(url string) {
+	nc, err := nats.Connect(url)
+	if err != nil {
+		return
+	}
+	defer nc.Close()
+	js, err := nc.JetStream()
+	if err != nil {
+		return
+	}
+	for _, s := range []string{"E2E_SUBMIT", "E2E_RESULT"} {
+		_ = js.DeleteStream(s)
+	}
 }
 
 // startEmbeddedEtcd 起一个单节点嵌入式 etcd。
@@ -140,19 +157,37 @@ func TestMain(m *testing.M) {
 	}
 	defer func() { _ = os.RemoveAll(workDir) }()
 
-	// NATS / etcd 为必须接入项：测试内起嵌入式实例，保证 e2e 自包含。
-	natsEndpoint, stopNATS, err := startEmbeddedNATS(filepath.Join(workDir, "nats"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "embedded nats: %v\n", err)
+	// NATS / etcd：默认自包含起嵌入式实例；同时设置 E2E_NATS_URL + E2E_ETCD_ENDPOINT 时复用外部实例。
+	natsEndpoint := os.Getenv("E2E_NATS_URL")
+	etcdURL := os.Getenv("E2E_ETCD_ENDPOINT")
+	if (natsEndpoint == "") != (etcdURL == "") {
+		fmt.Fprintln(os.Stderr, "E2E_NATS_URL 与 E2E_ETCD_ENDPOINT 需同时设置")
 		os.Exit(1)
+	}
+	stopNATS, stopEtcd := func() {}, func() {}
+	if natsEndpoint == "" {
+		natsEndpoint, stopNATS, err = startEmbeddedNATS(filepath.Join(workDir, "nats"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "embedded nats: %v\n", err)
+			os.Exit(1)
+		}
+		etcdURL, stopEtcd, err = startEmbeddedEtcd(filepath.Join(workDir, "etcd"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "embedded etcd: %v\n", err)
+			os.Exit(1)
+		}
+	} else {
+		// 复用外部实例：先清掉同名 e2e stream，避免历史消息干扰
+		resetStreams(natsEndpoint)
 	}
 	defer stopNATS()
-	etcdURL, stopEtcd, err := startEmbeddedEtcd(filepath.Join(workDir, "etcd"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "embedded etcd: %v\n", err)
-		os.Exit(1)
-	}
 	defer stopEtcd()
+
+	// 外部 etcd 若开启鉴权，通过环境变量注入账号密码（留空表示无鉴权）。
+	etcdAuth := ""
+	if u := os.Getenv("E2E_ETCD_USER"); u != "" {
+		etcdAuth = fmt.Sprintf("\n  Username: %q\n  Password: %q", u, os.Getenv("E2E_ETCD_PASS"))
+	}
 
 	cfg := fmt.Sprintf(`
 Name: light-sandbox-e2e
@@ -188,11 +223,11 @@ Sandbox:
     TTLSeconds: 604800
     MaxEntries: 256
 EtcdRegistry:
-  Endpoints: ["%s"]
+  Endpoints: [%q]
   Prefix: /light-sandbox/e2e-nodes
-  LeaseTTLSeconds: 10
+  LeaseTTLSeconds: 10%s
 Nats:
-  Url: %s
+  Url: %q
   SubmitStream: E2E_SUBMIT
   ResultStream: E2E_RESULT
   SubmitSubject: sandbox.e2e.submit
@@ -205,7 +240,7 @@ Log:
   ServiceName: light-sandbox-e2e
   Mode: console
   Level: error
-`, httpPort, grpcPort, rpcPromPort, promPort, workDir, etcdURL, natsEndpoint)
+`, httpPort, grpcPort, rpcPromPort, promPort, workDir, etcdURL, etcdAuth, natsEndpoint)
 
 	cfgPath := filepath.Join(workDir, "sandbox.yaml")
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
@@ -248,6 +283,10 @@ Log:
 	code := m.Run()
 	_ = cmd.Process.Kill()
 	_, _ = cmd.Process.Wait()
+	// 复用外部 NATS 时清理本次创建的 stream，避免污染共享实例
+	if os.Getenv("E2E_NATS_URL") != "" {
+		resetStreams(natsEndpoint)
+	}
 	os.Exit(code)
 }
 

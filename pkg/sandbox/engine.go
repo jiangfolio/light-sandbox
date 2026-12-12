@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -60,6 +61,9 @@ func NewEngine(cfg EngineConfig) (*Engine, error) {
 	}
 	if cfg.MaxTestCases <= 0 {
 		cfg.MaxTestCases = DefaultMaxTestCases
+	}
+	if cfg.FilesRoot == "" {
+		cfg.FilesRoot = filepath.Join(cfg.WorkDir, "files")
 	}
 	if cfg.TestCaseRoot == "" {
 		cfg.TestCaseRoot = filepath.Join(cfg.WorkDir, "cases")
@@ -154,7 +158,7 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 	compileLim := e.cfg.CompileLimits
 	compileLim.Network = false
 
-	// 3. 解析测点：test_case_dir 扫目录，否则单 stdin
+	// 3. 解析测点：test_case_dir 扫目录，否则单次空输入
 	multi := strings.TrimSpace(req.TestCaseDir) != ""
 	cases, err := e.resolveCases(req)
 	if err != nil {
@@ -166,16 +170,27 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 		return &RunResult{Status: StatusFileError, Message: err.Error(), Steps: []StepResult{}}, nil
 	}
 
-	files := make([]linux.FileContent, 0, len(req.Files))
-	for _, f := range req.Files {
-		files = append(files, linux.FileContent{Path: f.Path, Content: f.Content})
+	// 4. 准备工作区：解析 files_dir，并把 NFS 上的整目录复制进沙箱
+	srcDir := ""
+	if strings.TrimSpace(req.FilesDir) != "" {
+		srcDir, err = linux.SafeJoin(e.cfg.FilesRoot, req.FilesDir)
+		if err != nil {
+			return &RunResult{Status: StatusFileError, Message: "非法 files_dir", Steps: []StepResult{}}, nil
+		}
+		if st, statErr := os.Stat(srcDir); statErr != nil || !st.IsDir() {
+			return &RunResult{Status: StatusFileError, Message: "工作区文件目录不存在", Steps: []StepResult{}}, nil
+		}
 	}
-
-	workDir, err := e.runner.PrepareWorkdir(files)
+	workDir, err := e.runner.PrepareWorkdir()
 	if err != nil {
 		return &RunResult{Status: StatusFileError, Message: "准备文件失败", Steps: []StepResult{}}, nil
 	}
 	defer e.runner.CleanupWorkdir(workDir)
+	if srcDir != "" {
+		if err := copyFilesInto(workDir, srcDir); err != nil {
+			return &RunResult{Status: StatusFileError, Message: err.Error(), Steps: []StepResult{}}, nil
+		}
+	}
 
 	compileStepLim := toLinuxLimits(compileLim)
 	runStepLim := toLinuxLimits(runLim)
@@ -183,14 +198,16 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 	buildSteps := origBuild
 	stepOut := make([]StepResult, 0, len(steps))
 
-	// 4. 有编译步且声明 artifacts 时先查缓存；命中则跳过真实编译
+	// 5. 有编译步且声明 artifacts 时先查缓存；命中则跳过真实编译
 	cacheKey := ""
 	cacheHit := false
 	if len(buildSteps) > 0 && len(req.Artifacts) > 0 && e.cache != nil && e.cache.Enabled() {
-		cacheKey = CompileCacheKey(req.Language, buildSteps, req.Files)
-		if e.cache.Get(cacheKey, workDir) {
-			cacheHit = true
-			buildSteps = nil
+		if key, kerr := CompileCacheKey(req.Language, buildSteps, srcDir); kerr == nil {
+			cacheKey = key
+			if e.cache.Get(cacheKey, workDir) {
+				cacheHit = true
+				buildSteps = nil
+			}
 		}
 	}
 	if cacheHit {
@@ -199,11 +216,11 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 		}
 	}
 
-	// 5. 未命中则执行编译（宽限额），成功后按 artifacts 写入缓存
+	// 6. 未命中则执行编译（宽限额），成功后按 artifacts 写入缓存
 	for i, step := range buildSteps {
 		env := append(append([]string{}, req.Env...), step.Env...)
 		env = absolutizeWorkdirEnv(env, e.runner.WorkMount)
-		raw := e.runner.RunStep(ctx, workDir, step.Command, "", "", env, compileStepLim)
+		raw := e.runner.RunStep(ctx, workDir, step.Command, "", env, compileStepLim)
 		sr := stepFromLinux(i, step.Name, false, raw)
 		if step.Name == "compile" && sr.Status == StatusNonZeroExit {
 			sr.Message = "编译失败"
@@ -217,7 +234,7 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 		_ = e.cache.Put(cacheKey, req.Language, workDir, req.Artifacts)
 	}
 
-	// 6. 运行步：按测点执行；多测明细落盘，JSON 不展开 cases
+	// 7. 运行步：按测点执行；多测明细落盘，JSON 不展开 cases
 	runStep := steps[len(steps)-1]
 	runEnv := append(append([]string{}, req.Env...), runStep.Env...)
 	runEnv = absolutizeWorkdirEnv(runEnv, e.runner.WorkMount)
@@ -236,7 +253,7 @@ func (e *Engine) Run(ctx context.Context, req *RunRequest) (*RunResult, error) {
 		if err := ctx.Err(); err != nil {
 			break
 		}
-		raw := e.runner.RunStep(ctx, workDir, runStep.Command, tc.Stdin, tc.StdinPath, runEnv, runStepLim)
+		raw := e.runner.RunStep(ctx, workDir, runStep.Command, tc.StdinPath, runEnv, runStepLim)
 		cr := execFromLinux(tc.ID, raw)
 		if multi {
 			if err := writeCaseOutputs(e.cfg.OutputRoot, relOut, absOut, &cr); err != nil {

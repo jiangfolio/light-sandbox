@@ -182,7 +182,7 @@ func TestWorkerSubmitResult(t *testing.T) {
 	defer resSub.Unsubscribe()
 
 	// task_id 留空：节点应生成并在结果回传。
-	submit := &pb.TaskSubmit{Request: &pb.RunRequest{Language: "c", Stdin: "hi"}}
+	submit := &pb.TaskSubmit{Request: &pb.RunRequest{Language: "c", FilesDir: "task-1"}}
 	data, _ := proto.Marshal(submit)
 	if _, err := js.Publish(cfg.SubmitSubject, data); err != nil {
 		t.Fatal(err)

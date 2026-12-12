@@ -11,10 +11,13 @@ import (
 	"github.com/jiangbyte/light-sandbox/pkg/sandbox"
 )
 
+const busyFilesRoot = "/var/tmp/light-sandbox-sec-busy/files"
+
 func TestMaxConcurrentBusy(t *testing.T) {
 	requirePython(t)
 	eng, err := sandbox.NewEngine(sandbox.EngineConfig{
 		WorkDir:       "/var/tmp/light-sandbox-sec-busy",
+		FilesRoot:     busyFilesRoot,
 		MaxConcurrent: 1,
 		Seccomp:       true,
 		RequireCgroup: true,
@@ -27,6 +30,9 @@ func TestMaxConcurrentBusy(t *testing.T) {
 
 	lim := baseLimits()
 	lim.ClockMs = 3000
+	// 文件暂存在测试主协程完成，避免在 goroutine 中调用 t.Fatal/Cleanup
+	holdDir := stageFile(t, busyFilesRoot, "main.py", "import time\ntime.sleep(1.5)\n")
+	quickDir := stageFile(t, busyFilesRoot, "main.py", "print(1)\n")
 	started := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -34,17 +40,17 @@ func TestMaxConcurrentBusy(t *testing.T) {
 		defer wg.Done()
 		close(started)
 		_, _ = eng.Run(context.Background(), &sandbox.RunRequest{
-			Files:  []sandbox.FileContent{{Path: "main.py", Content: []byte("import time\ntime.sleep(1.5)\n")}},
-			Steps:  []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
-			Limits: lim,
+			FilesDir: holdDir,
+			Steps:    []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
+			Limits:   lim,
 		})
 	}()
 	<-started
 	// 稍等确保占住槽位
 	res, err := eng.Run(context.Background(), &sandbox.RunRequest{
-		Files:  []sandbox.FileContent{{Path: "main.py", Content: []byte("print(1)\n")}},
-		Steps:  []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
-		Limits: lim,
+		FilesDir: quickDir,
+		Steps:    []sandbox.Step{{Command: []string{"python3", "-u", "main.py"}}},
+		Limits:   lim,
 	})
 	if err == nil {
 		t.Fatalf("期望繁忙错误，却成功 status=%v", res)

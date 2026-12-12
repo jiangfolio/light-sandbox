@@ -14,7 +14,7 @@
 业务平台 ◀─subscribe TaskResult── NATS JetStream ◀──publish──────────────┘
 编排系统 ──GET /api/v1/health | gRPC Health──▶ 沙箱节点（健康检查，无鉴权）
 服务发现   ◀──etcd lease 注册（地址/能力/负载/健康）── 沙箱节点
-跨节点共享  ◀──NFS── TestCaseRoot / OutputRoot / CompileCache.Dir
+跨节点共享  ◀──NFS── FilesRoot / TestCaseRoot / OutputRoot / CompileCache.Dir
 ```
 
 | 协议 | 用途 | 鉴权 |
@@ -23,7 +23,7 @@
 | etcd | 节点注册 / 发现 | 可选 user/pass |
 | HTTP `GET /api/v1/health` | 健康检查（容器探针） | 无 |
 | gRPC `sandbox.Sandbox/Health` | 健康检查 | 无 |
-| NFS | 测点、结果明细、编译缓存共享 | 由挂载权限控制 |
+| NFS | 工作区文件、测点、结果明细、编译缓存共享 | 由挂载权限控制 |
 
 **消息编码**：protobuf（`pb/sandbox.proto`），与 HTTP/gRPC 同源字段。平台用任意语言按 proto 生成客户端即可。
 
@@ -116,20 +116,17 @@ func main() {
     sub, _ := nc.SubscribeSync("sandbox.tasks.result")
     defer sub.Unsubscribe()
 
-    // 2) 发布任务
+    // 2) 先把工作区文件写到 NFS：FilesRoot/biz-task-1001/main.c
+    //    消息里只带 files_dir，不带任何文件内容
     submit := &pb.TaskSubmit{
         TaskId: "biz-task-1001", // 建议显式给，便于幂等追踪
         Request: &pb.RunRequest{
             Language: "c",
-            Files: []*pb.FileContent{{
-                Path:    "main.c",
-                Content: []byte("#include <stdio.h>\nint main(){int a,b;scanf(\"%d %d\",&a,&b);printf(\"%d\\n\",a+b);}"),
-            }},
+            FilesDir: "biz-task-1001",
             Steps: []*pb.Step{
                 {Name: "compile", Command: []string{"gcc", "-O2", "main.c", "-o", "main"}},
                 {Name: "run", Command: []string{"./main"}},
             },
-            Stdin:     "40 2\n",
             Artifacts: []string{"main"},
             Limits:    &pb.Limits{CpuMs: 2000, ClockMs: 5000, MemoryKb: 262144, OutputKb: 1024, Proc: 16},
         },
@@ -157,21 +154,23 @@ func main() {
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `language` | string | 否 | 仅作编译缓存命名空间，不解析工具链 |
-| `files` | `FileContent[]` | 否 | 写入沙箱工作目录的文件 |
+| `files_dir` | string | 否 | 工作区文件目录，相对 `FilesRoot`；节点整目录复制进沙箱 |
 | `steps` | `Step[]` | 是 | 执行步骤；**最后一步为运行**，前面为编译 |
 | `artifacts` | string[] | 否 | 编译成功后写入缓存的相对路径；空则不缓存 |
-| `stdin` | string | 否 | 单测标准输入（无 `test_case_dir` 时） |
 | `env` | string[] | 否 | 请求级环境变量，与步骤 `env` 合并 |
 | `limits` | `Limits` | 否 | **仅运行步**限额；编译步用服务端 `CompileLimits` |
-| `test_case_dir` | string | 否 | 多测目录，相对 `TestCaseRoot` |
+| `test_case_dir` | string | 否 | 测点目录，相对 `TestCaseRoot`；空则单次空输入运行 |
 | `stop_on_fail` | bool | 否 | 多测遇非 `Accepted` 是否停止后续测点 |
 
-#### FileContent
+> 消息体**不再内联文件或测点数据**：工作区文件走 `files_dir`（NFS），测点输入走 `test_case_dir`（NFS）。
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `path` | string | 相对工作目录的路径 |
-| `content` | bytes | 文件内容 |
+#### 工作区文件（files_dir / FilesRoot）
+
+平台先把文件写到 NFS 的 `FilesRoot/<files_dir>/`（目录树），节点执行时把整目录递归复制进沙箱工作区。
+
+- 仅复制普通文件，软链/设备等跳过；单次上限 10000 个文件、512 MiB。
+- 路径逐级做穿越校验，最终落点必须位于沙箱工作区内。
+- `files_dir` 为空则工作区为空（用于只跑内置二进制等场景）。
 
 #### Step
 
@@ -196,18 +195,18 @@ func main() {
 
 > 字段为 `0` / 省略时使用服务端 `Sandbox.DefaultLimits`。编译步**不使用**请求 `limits`，统一用 `Sandbox.CompileLimits`（默认更宽：60s CPU / 120s 墙钟 / 1GiB / 256 进程），避免过紧的题限卡死 `gcc`/`go build`。
 
-### 3.2 单测 vs 多测
+### 3.2 单跑 vs 多测
 
 | 模式 | 触发 | 输入 | 输出 |
 | --- | --- | --- | --- |
-| 单测 | 仅 `stdin` | 请求内 `stdin` 字符串 | 结果内联在 `steps[last].cases`（1 条），stdout 平铺 |
+| 无输入单跑 | `test_case_dir` 为空 | 无（子进程读 `/dev/null`） | 结果内联在 `steps[last].cases`（1 条），stdout 平铺 |
 | 多测 | `test_case_dir` 非空 | NFS 共享测点目录 | 明细落 `OutputRoot`，结果只回汇总 |
 
-多测不会在消息里展开上千条明细，平台按 `output_dir` / `cases_file` 去共享盘读取。
+多测不会在消息里展开上千条明细，平台按 `output_dir` / `cases_file` 去共享盘读取；单跑也不内联任何测点数据。
 
 ### 3.3 编译缓存
 
-`steps` 除最后一步外为编译步；若声明了 `artifacts`，节点按 `(language, 编译命令, 源文件哈希)` 复用产物：
+`steps` 除最后一步外为编译步；若声明了 `artifacts`，节点按 `(language, 编译命令, 工作区文件哈希)` 复用产物：
 
 - 命中：编译步直接返回 `cached=true`、`status=Accepted`、计量全 0，跳过真实编译。
 - 缓存目录由 `Sandbox.CompileCache.Dir` 指定；多节点部署指向 NFS 即可跨节点命中。
@@ -241,7 +240,7 @@ ExecResult:  id, status, exit_code, signal, time_ms, wall_time_ms,
 | --- | --- | --- | --- |
 | 编译 / 非最后一步 | 该次执行实测 | 恒 `[]` | |
 | 编译缓存命中 | 全 0，`status=Accepted`，`cached=true` | `[]` | |
-| 单测 | 该次运行实测 | **固定 1 条** | `stdout`/`stderr` 平铺 |
+| 单跑 | 该次运行实测 | **固定 1 条** | `stdout`/`stderr` 平铺 |
 | 多测 | 各点汇总（CPU/内存峰值、墙钟求和） | **恒 `[]`** | 读 `cases_file` / `output_dir` |
 
 `ExecResult` 字段：
@@ -390,7 +389,6 @@ option go_package = "./pb";
 
 message Limits { int64 cpu_ms=1; int64 clock_ms=2; int64 memory_kb=3; int64 stack_kb=4;
                  int64 output_kb=5; int64 proc=6; bool network=7; int64 file_size_kb=8; }
-message FileContent { string path=1; bytes content=2; }
 message Step { string name=1; repeated string command=2; repeated string env=3; }
 message ExecResult { string id=1; string status=2; int32 exit_code=3; int32 signal=4;
                      int64 time_ms=5; int64 wall_time_ms=6; int64 memory_kb=7;
@@ -399,9 +397,9 @@ message StepResult { int32 index=1; string name=2; bool cached=3; string status=
                      int32 exit_code=5; int32 signal=6; int64 time_ms=7; int64 wall_time_ms=8;
                      int64 memory_kb=9; string stdout=10; string stderr=11; string message=12;
                      bool oom_killed=13; repeated ExecResult cases=14; }
-message RunRequest { string language=1; repeated FileContent files=2; repeated Step steps=3;
-                     repeated string artifacts=4; string stdin=5; repeated string env=6;
-                     Limits limits=7; string test_case_dir=8; bool stop_on_fail=9; }
+message RunRequest { string language=1; string files_dir=2; repeated Step steps=3;
+                     repeated string artifacts=4; repeated string env=5;
+                     Limits limits=6; string test_case_dir=7; bool stop_on_fail=8; }
 message RunResponse { string status=1; string message=2; repeated StepResult steps=3;
                       int32 case_count=4; int32 case_finished=5; string cases_file=6; string output_dir=7; }
 message TaskSubmit { string task_id=1; RunRequest request=2; }
